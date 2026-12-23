@@ -45,12 +45,16 @@ const paint = new Material3D({ baseColor: '#fbc414', metallic: 0.1, roughness: 0
 for (const shape of shapes) artwork.addChild(new Mesh3D({ geometry: extrude(shape, -1.6, 1.6, 0.45), material: paint }));
 
 // --- wordmark ---------------------------------------------------------------
-const word = await createWordmark('MATARE.GE', 12);
+/** each page sets its own name, slogans and mood on <body> */
+const page = document.body.dataset;
+const NAME = page.name ?? 'MATARE.GE';
+const bumpy = page.mood === 'turbulence';
+const word = await createWordmark(NAME, 12);
 const white = new Material3D({ baseColor: '#ffffff', metallic: 0.05, roughness: 0.35, emissive: { color: '#3a3f49' } });
 const letters = word.letters.map((letter, i) => {
   const node = new Container3D();
   // the domain ending takes the plane's colour
-  for (const shape of letter.shapes) node.addChild(new Mesh3D({ geometry: extrude(shape, -1.2, 1.2, 0.18), material: i > 5 ? paint : white }));
+  for (const shape of letter.shapes) node.addChild(new Mesh3D({ geometry: extrude(shape, -1.2, 1.2, 0.18), material: i >= NAME.indexOf('.') ? paint : white }));
   node.position.set(letter.x, WORD_Y, 0);
   view.root.addChild(node);
   return node;
@@ -91,7 +95,7 @@ view.camera.fov = 32;
 view.camera.near = 1;
 view.camera.far = 2000;
 const slogan = document.querySelector<HTMLElement>('h1')!;
-const SLOGANS = ['მატარე მთელ მსოფლიოში', 'მატარე, სადაც გინდა', 'მსოფლიო ახლოსაა — მატარე', 'იფრინე მეტი, გადაიხადე ნაკლები'];
+const SLOGANS = document.querySelector<HTMLElement>('h1')!.dataset.slogans!.split('|');
 const SLOGAN_TIME = 3.5; // seconds each one stays
 const SLOGAN_FADE = 0.45;
 let distance = 100;
@@ -147,6 +151,14 @@ app.ticker.add((ticker) => {
   const text = SLOGANS[Math.floor(turn / SLOGAN_TIME) % SLOGANS.length];
   if (slogan.textContent !== text) slogan.textContent = text;
   slogan.classList.toggle('shown', time > 1.9 && turn % SLOGAN_TIME < SLOGAN_TIME - SLOGAN_FADE);
+
+  if (bumpy && !reduceMotion) {
+    // flying upside down through rough air
+    roller.rotation.x += Math.PI + Math.sin(time * 9) * 0.18;
+    craft.position.x += Math.sin(time * 31) * 0.5;
+    craft.position.y += Math.sin(time * 23) * 0.9;
+    letters.forEach((letter, i) => (letter.position.y = WORD_Y + Math.sin(time * 17 + i * 2.3) * 0.45));
+  }
 
   wait -= dt;
   if (wait <= 0 && !reduceMotion) {
