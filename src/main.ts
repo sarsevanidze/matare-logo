@@ -1,11 +1,17 @@
 import { Container3D, DirectionalLight, Material3D, Mesh3D, SphereGeometry, View3D } from '@pixi/3d';
 import { Application } from 'pixi.js';
-import '@fontsource/jost/400.css';
+import '@fontsource/manrope/500.css';
+import '@fontsource/noto-sans-georgian/georgian-600.css';
 import { extrude } from './extrude';
 import logo from './logo.svg?raw';
 import { parseSvg, type Point } from './svg';
+import { createWordmark } from './wordmark';
 
 const SCALE = 0.1; // logo.svg units -> scene units
+/** vertical layout of the lockup, in scene units */
+const PLANE_Y = 9;
+const WORD_Y = -18;
+const SLOGAN_Y = -27;
 
 const app = new Application();
 await app.init({ backgroundAlpha: 0, resizeTo: window, antialias: true, autoDensity: true, resolution: Math.min(window.devicePixelRatio, 2) });
@@ -38,6 +44,18 @@ view.root.addChild(craft);
 const paint = new Material3D({ baseColor: '#fbc414', metallic: 0.1, roughness: 0.24, emissive: { color: '#3d2a00' } });
 for (const shape of shapes) artwork.addChild(new Mesh3D({ geometry: extrude(shape, -1.6, 1.6, 0.45), material: paint }));
 
+// --- wordmark ---------------------------------------------------------------
+const word = await createWordmark('MATARE.GE', 12);
+const white = new Material3D({ baseColor: '#ffffff', metallic: 0.05, roughness: 0.35, emissive: { color: '#3a3f49' } });
+const letters = word.letters.map((letter, i) => {
+  const node = new Container3D();
+  // the domain ending takes the plane's colour
+  for (const shape of letter.shapes) node.addChild(new Mesh3D({ geometry: extrude(shape, -1.2, 1.2, 0.18), material: i > 5 ? paint : white }));
+  node.position.set(letter.x, WORD_Y, 0);
+  view.root.addChild(node);
+  return node;
+});
+
 // --- contrails --------------------------------------------------------------
 const puff = new SphereGeometry({ radius: 1 });
 const vapour = new Material3D({ baseColor: '#ffffff', roughness: 1, emissive: { color: '#6f86a8' } });
@@ -59,7 +77,7 @@ function onCraft([x, y]: Point): [number, number, number] {
   return [
     craft.position.x + along * forward[0] - side * forward[1],
     craft.position.y + along * forward[1] + side * forward[0],
-    craft.position.z + across * Math.sin(roller.rotation.x),
+    craft.position.z + across * Math.sin(roller.rotation.x) - 3, // behind the letters
   ];
 }
 
@@ -72,12 +90,20 @@ sun.lookAt(craft.position);
 view.camera.fov = 32;
 view.camera.near = 1;
 view.camera.far = 2000;
+const slogan = document.querySelector<HTMLElement>('h1')!;
+const SLOGANS = ['მატარე მთელ მსოფლიოში', 'მატარე, სადაც გინდა', 'მსოფლიო ახლოსაა — მატარე', 'იფრინე მეტი, გადაიხადე ნაკლები'];
+const SLOGAN_TIME = 3.5; // seconds each one stays
+const SLOGAN_FADE = 0.45;
 let distance = 100;
 function frame(): void {
   const aspect = app.screen.width / app.screen.height;
   const tan = Math.tan((view.camera.fov * Math.PI) / 360);
-  distance = Math.max((width * 1.7) / (2 * tan * aspect), (height * 1.8) / (2 * tan));
+  distance = Math.max((word.width * 1.3) / (2 * tan * aspect), 76 / (2 * tan));
   view.camera.position.set(0, 0, distance);
+  // the slogan is HTML, placed where the scene's SLOGAN_Y lands on screen
+  const unit = app.screen.height / (2 * distance * tan);
+  slogan.style.top = `${app.screen.height / 2 - SLOGAN_Y * unit}px`;
+  slogan.style.fontSize = `${Math.max(16, 3.4 * unit)}px`;
 }
 frame();
 app.renderer.on('resize', frame);
@@ -104,10 +130,23 @@ app.ticker.add((ticker) => {
   const surge = Math.sin(roll * Math.PI) * 6;
   const back = (1 - arrive) * -distance * 0.9 + surge;
   const bob = reduceMotion ? 0 : Math.sin(time * 1.6) * 0.8;
-  craft.position.set(forward[0] * back + lean.x * 3, forward[1] * back + bob - lean.y * 3, surge * 1.4);
+  craft.position.set(forward[0] * back + lean.x * 3, PLANE_Y + forward[1] * back + bob - lean.y * 3, surge * 1.4);
 
   roller.rotation.x = smooth(roll) * Math.PI * 2 + (reduceMotion ? 0 : Math.sin(time * 1.1) * 0.12) + lean.y * 0.5;
   roller.rotation.y = lean.x * 0.35;
+
+  // the letters flip over one by one, like a departure board
+  letters.forEach((letter, i) => {
+    const t = reduceMotion ? 1 : Math.min(Math.max((time - 0.7 - i * 0.09) / 0.7, 0), 1);
+    letter.visible = t > 0;
+    letter.rotation.x = (1 - smooth(t)) * Math.PI * 1.5;
+    letter.rotation.y = lean.x * 0.25;
+  });
+  // the slogans take turns, fading out just before the next one
+  const turn = Math.max(time - 1.9, 0);
+  const text = SLOGANS[Math.floor(turn / SLOGAN_TIME) % SLOGANS.length];
+  if (slogan.textContent !== text) slogan.textContent = text;
+  slogan.classList.toggle('shown', time > 1.9 && turn % SLOGAN_TIME < SLOGAN_TIME - SLOGAN_FADE);
 
   wait -= dt;
   if (wait <= 0 && !reduceMotion) {
@@ -119,11 +158,11 @@ app.ticker.add((ticker) => {
     }
   }
   for (const particle of trail) {
-    particle.age += dt / 1.9;
+    particle.age += dt / 0.95;
     particle.mesh.visible = particle.age < 1;
     if (!particle.mesh.visible) continue;
-    particle.mesh.position.x -= forward[0] * 28 * dt;
-    particle.mesh.position.y -= forward[1] * 28 * dt;
+    particle.mesh.position.x -= forward[0] * 24 * dt;
+    particle.mesh.position.y -= forward[1] * 24 * dt;
     const size = 0.45 * (1 - particle.age) * Math.min(1, particle.age * 8);
     particle.mesh.scale.set(size, size, size);
   }
